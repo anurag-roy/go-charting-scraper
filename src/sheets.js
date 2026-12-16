@@ -4,7 +4,9 @@ import {
   STATIC_INTERVAL_LETTERS,
   TAB_IDENTITY_CELL,
   allStaticTabNames,
+  headerWithoutIdentity,
   identityFromHeader,
+  isPrefixHeader,
   mapSheetRow,
   formatSheetCandleTime,
   rowToSheetValues,
@@ -358,7 +360,10 @@ export class SheetsSink {
       this.log?.info(`updating schema on ${tab}`, { rows: mapped.length });
       await this.#writeHeader(tab);
       if (stored || expected) await this.#writeIdentity(tab, expected != null ? expected : stored);
-      await this.#writeMappedData(tab, mapped);
+      // Appending columns only requires a header update. Keep existing rows in place.
+      if (!isPrefixHeader(headerWithoutIdentity(header), SHEET_COLUMNS)) {
+        await this.#writeMappedData(tab, mapped);
+      }
       this.#replaceMappedTabKeys(tab, mapped);
       return;
     }
@@ -403,8 +408,9 @@ export class SheetsSink {
       || sheetDisplaySymbolFromIdentity(identityFromHeader(header));
     const mapped = this.#mapTabRows(header, kept, symbol);
     const extraCols = data.some((row) => (row?.length || 0) > SHEET_COLUMNS.length);
-    if (rewriteHeader || dropped > 0 || extraCols) {
-      if (rewriteHeader) await this.#writeHeader(tab);
+    if (rewriteHeader) await this.#writeHeader(tab);
+    const remap = rewriteHeader && !isPrefixHeader(headerWithoutIdentity(header), SHEET_COLUMNS);
+    if (remap || dropped > 0 || extraCols) {
       await this.#writeMappedData(tab, mapped);
     }
     this.#replaceMappedTabKeys(tab, mapped);

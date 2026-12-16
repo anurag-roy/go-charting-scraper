@@ -17,6 +17,7 @@ export const SHEET_COLUMNS = [
   // Appended so existing A–N formula refs (through `vwap`) stay put.
   'max_vol_b_level',
   'max_vol_s_level',
+  'min_delta',
 ];
 
 /** GoCharting stores prices as integer ticks; sheet OHLC/VWAP/POC/max-vol prices are ticks / 100. */
@@ -34,7 +35,7 @@ const SHEET_PRICE_COLUMNS = new Set([
 
 const VWAP_HEADER_ALIASES = ['vwap', 'vwap1', 'vwap2'];
 /** Columns added after the previous sheet schema; ignored when matching legacy headers. */
-const SHEET_SCHEMA_EXTENSIONS = new Set(['max_vol_b_level', 'max_vol_s_level']);
+const SHEET_SCHEMA_EXTENSIONS = new Set(['max_vol_b_level', 'max_vol_s_level', 'min_delta']);
 
 /** Wider debug schema for optional local CSV. */
 export const COLUMNS = [
@@ -243,11 +244,12 @@ export function sheetRowMissingOhlc(header, values) {
   return !isFilledOhlcValue(open) || !isFilledOhlcValue(close);
 }
 
-export function sheetRowMissingMaxDelta(header, values) {
+function sheetRowMissingDeltaExtreme(header, values) {
   const cols = Array.isArray(header) && header.length ? header : SHEET_COLUMNS;
-  const i = cols.indexOf('max_delta');
-  if (i < 0) return false;
-  return !isFilledOhlcValue(values?.[i]);
+  return ['max_delta', 'min_delta'].some((name) => {
+    const i = cols.indexOf(name);
+    return i >= 0 && !isFilledOhlcValue(values?.[i]);
+  });
 }
 
 function sheetVolumeAt(header, values, name) {
@@ -269,10 +271,10 @@ export function sheetRowMissingMaxVolPrice(header, values) {
   return missing('max_vol_b', 'max_vol_b_level') || missing('max_vol_s', 'max_vol_s_level');
 }
 
-/** Rows that should be rewritten on a later sample (blank OHLC, max_delta, and/or max-vol prices). */
+/** Rows that should be rewritten on a later sample (blank OHLC, delta extremes, and/or max-vol prices). */
 export function sheetRowNeedsPatch(header, values) {
   return sheetRowMissingOhlc(header, values)
-    || sheetRowMissingMaxDelta(header, values)
+    || sheetRowMissingDeltaExtreme(header, values)
     || sheetRowMissingMaxVolPrice(header, values);
 }
 

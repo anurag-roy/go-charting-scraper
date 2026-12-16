@@ -56,6 +56,7 @@ describe('sheet helpers', () => {
       close: 17250,
       delta: 40,
       max_delta: -80,
+      min_delta: -125,
       max_vol_b: 50,
       max_vol_s: 30,
       max_vol_b_level: 17250,
@@ -69,7 +70,7 @@ describe('sheet helpers', () => {
       'NIFTY26AUG24050CE',
       '2026-08-17T09:15:00',
       172.5, 173, 171, 172.5,
-      40, 0, 50, 30, 243, 150, 12, 172.5, 172.5, 171,
+      40, 0, 50, 30, 243, 150, 12, 172.5, 172.5, 171, -125,
     ]);
     assert.equal(sheetDisplaySymbol('NSE:OPTIONS:NIFTY26AUG24050CE'), 'NIFTY26AUG24050CE');
     assert.equal(sheetMaxDelta(''), 0);
@@ -80,7 +81,7 @@ describe('sheet helpers', () => {
       'symbol', 'candle_time', 'open', 'high', 'low', 'close',
       'delta', 'max_delta', 'max_vol_b', 'max_vol_s',
       'poc', 'volume', 'oi_change', 'vwap',
-      'max_vol_b_level', 'max_vol_s_level',
+      'max_vol_b_level', 'max_vol_s_level', 'min_delta',
     ]);
   });
 
@@ -107,9 +108,19 @@ describe('sheet helpers', () => {
         SHEET_COLUMNS,
         { symbol: 'NIFTY-I' },
       ),
-      ['NIFTY-I', '2026-08-17T09:15:00', 172.5, 173, 171, 172.5, 1, 2, 3, 4, 0.05, 6, 7, 80.1, '', ''],
+      ['NIFTY-I', '2026-08-17T09:15:00', 172.5, 173, 171, 172.5, 1, 2, 3, 4, 0.05, 6, 7, 80.1, '', '', ''],
     );
     assert.equal(sheetCandleDate('2026-08-17T09:15:00+05:30'), '2026-08-17');
+  });
+
+  it('leaves historical Min Delta blank for backfill and accepts a real zero', () => {
+    const previous = SHEET_COLUMNS.slice(0, 16);
+    const row = ['NIFTY-I', '2026-08-17T09:15:00', 100, 110, 99, 105, 4, 8, 10, 11, 102, 70, 1, 103, 101, 102];
+    assert.equal(shouldRewriteHeader(previous, SHEET_COLUMNS), true);
+    const mapped = mapSheetRow(previous, row);
+    assert.deepEqual(mapped, [...row, '']);
+    assert.equal(sheetRowNeedsPatch(SHEET_COLUMNS, mapped), true);
+    assert.equal(sheetRowNeedsPatch(SHEET_COLUMNS, [...row, 0]), false);
   });
 
   it('detects rows that still need an OHLC bar and selects them for patch', () => {
@@ -146,12 +157,12 @@ describe('sheet helpers', () => {
 
   it('treats blank max-vol prices as incomplete when that side has volume', () => {
     const filled = [
-      'NIFTY-I', '2026-08-19T10:25:00', 2412.8, 2412.8, 2412.1, 2412.14, -3770, 0, 1560, 4745, 241250, 12610, -2145, 2414.67, 2412.5, 2412.1,
+      'NIFTY-I', '2026-08-19T10:25:00', 2412.8, 2412.8, 2412.1, 2412.14, -3770, 0, 1560, 4745, 241250, 12610, -2145, 2414.67, 2412.5, 2412.1, -3835,
     ];
     assert.equal(sheetRowNeedsPatch(SHEET_COLUMNS, filled), false);
-    assert.equal(sheetRowNeedsPatch(SHEET_COLUMNS, filled.slice(0, 14)), true);
+    assert.equal(sheetRowNeedsPatch(SHEET_COLUMNS, [...filled.slice(0, 14), '', '', -3835]), true);
     const noVolume = [
-      'NIFTY-I', '2026-08-19T10:25:00', 2412.8, 2412.8, 2412.1, 2412.14, -3770, 0, 0, 0, 241250, 12610, -2145, 2414.67, '', '',
+      'NIFTY-I', '2026-08-19T10:25:00', 2412.8, 2412.8, 2412.1, 2412.14, -3770, 0, 0, 0, 241250, 12610, -2145, 2414.67, '', '', 0,
     ];
     assert.equal(sheetRowNeedsPatch(SHEET_COLUMNS, noVolume), false);
   });
@@ -164,6 +175,32 @@ describe('SheetsSink', () => {
     header.push(identity);
     return header;
   }
+
+  it('extends A–P in place and patches Min Delta without appending a duplicate', async () => {
+    const sink = new SheetsSink({ spreadsheetId: 'sheet' });
+    const header = identityHeader('1|5m|NSE:FUTURE:NIFTY-I');
+    header[16] = '';
+    const candle = {
+      ok: true, slot: 1, intervals: ['5m'], interval: '5m', contract: 'NIFTY-I',
+      candle_time: '2026-08-17T09:15:00', open: 100, close: 105, max_delta: 8, min_delta: -7,
+    };
+    const stored = rowToSheetValues(candle).slice(0, 16);
+    const updates = [];
+    sink.sheetTitles = new Set(['1A']);
+    sink.sheetsApi = { spreadsheets: { values: {
+      get: async () => ({ data: { values: [[...header], stored] } }),
+      update: async ({ requestBody }) => {
+        assert.deepEqual(requestBody.values, [SHEET_COLUMNS]);
+        header[16] = 'min_delta';
+      },
+      batchUpdate: async ({ requestBody }) => updates.push(...requestBody.data),
+    } } };
+    await sink.retainSession({ slot: 1, intervals: ['5m'], symbol: 'NIFTY-I' }, '2026-08-17');
+    assert.equal(header[16], 'min_delta');
+    assert.equal(await sink.writeRows([candle]), 1);
+    assert.deepEqual(updates, [{ range: sheetA1('1A', 'A2'), values: [[...stored, -7]] }]);
+    assert.equal(await sink.writeRows([candle]), 0);
+  });
 
   it('appends unseen rows grouped by static slot tabs', async () => {
     const appended = [];
@@ -186,7 +223,7 @@ describe('SheetsSink', () => {
     };
 
     const n = await sink.writeRows([
-      { ok: true, slot: 1, intervals: ['2m', '3m', '5m'], interval: '2m', contract: 'NIFTY-I', candle_time: '2026-08-17T09:15:00+05:30', open: 17250, high: 17300, low: 17100, close: 17250, delta: 1, max_delta: 80 },
+      { ok: true, slot: 1, intervals: ['2m', '3m', '5m'], interval: '2m', contract: 'NIFTY-I', candle_time: '2026-08-17T09:15:00+05:30', open: 17250, high: 17300, low: 17100, close: 17250, delta: 1, max_delta: 80, min_delta: -10 },
       { ok: true, slot: 1, intervals: ['2m', '3m', '5m'], interval: '2m', candle_time: '2026-08-17T09:17:00+05:30', delta: 2 },
       { ok: true, slot: 2, intervals: ['2m', '3m', '5m'], interval: '5m', contract: 'BANKNIFTY-I', candle_time: '2026-08-17T09:15:00+05:30', delta: 3 },
     ]);
@@ -197,6 +234,7 @@ describe('SheetsSink', () => {
     assert.deepEqual(appended[0].requestBody.values[0].slice(0, 7), [
       'NIFTY-I', '2026-08-17T09:15:00', 172.5, 173, 171, 172.5, 1,
     ]);
+    assert.equal(appended[0].requestBody.values[0][16], -10);
     assert.equal(appended[1].range, sheetA1(tab5, 'A1'));
     assert.equal(sink.incompleteKeys.has(`${tab2}\t2026-08-17T09:17:00`), true);
     assert.equal(sink.incompleteKeys.has(`${tab2}\t2026-08-17T09:15:00`), false);
@@ -249,6 +287,7 @@ describe('SheetsSink', () => {
         close: 10500,
         delta: 1,
         max_delta: 2,
+        min_delta: 0,
         oi_change: 12,
         vwap: 10150,
       },
@@ -310,6 +349,7 @@ describe('SheetsSink', () => {
         close: 241214,
         delta: -3770,
         max_delta: 0,
+        min_delta: -3835,
         max_vol_b: 1560,
         max_vol_s: 4745,
         max_vol_b_level: 241250,
@@ -327,6 +367,7 @@ describe('SheetsSink', () => {
     assert.equal(calls.batchUpdate[0].requestBody.data[0].values[0][10], 2412.5);
     assert.equal(calls.batchUpdate[0].requestBody.data[0].values[0][14], 2412.5);
     assert.equal(calls.batchUpdate[0].requestBody.data[0].values[0][15], 2412.1);
+    assert.equal(calls.batchUpdate[0].requestBody.data[0].values[0][16], -3835);
     assert.equal(sink.incompleteKeys.has(`${tab}\t2026-08-19T10:25:00`), false);
   });
 
@@ -349,7 +390,7 @@ describe('SheetsSink', () => {
   it('retainSession drops previous-day rows and keeps today on the current schema', async () => {
     const tab = sheetTabName(1, 0);
     const today = [
-      'NIFTY-I', '2026-08-18T09:15:00', 1, 1.1, 0.99, 1.05, 8, 9, 10, 11, 12, 13, 14, 0.2, '', '',
+      'NIFTY-I', '2026-08-18T09:15:00', 1, 1.1, 0.99, 1.05, 8, 9, 10, 11, 12, 13, 14, 0.2, '', '', -3,
     ];
     const calls = { get: [], update: [], clear: [], batchUpdate: [] };
     const titles = new Set([tab]);
@@ -430,7 +471,7 @@ describe('SheetsSink', () => {
     assert.equal(calls.clear.length, 1);
     assert.deepEqual(calls.update[0].requestBody.values[0], SHEET_COLUMNS);
     assert.deepEqual(calls.update[1].requestBody.values[0], [
-      'NIFTY-I', '2026-08-18T09:15:00', 1, 1.1, 0.99, 1.05, 8, 9, 10, 11, 0.12, 13, 14, 0.2, '', '',
+      'NIFTY-I', '2026-08-18T09:15:00', 1, 1.1, 0.99, 1.05, 8, 9, 10, 11, 0.12, 13, 14, 0.2, '', '', '',
     ]);
     assert.equal(sink.keys.has(`${tab}\t2026-08-17T09:15:00`), false);
     assert.equal(sink.keys.has(`${tab}\t2026-08-18T09:15:00`), true);
@@ -626,8 +667,9 @@ describe('closedRowsForInterval', () => {
     assert.deepEqual(sheet.slice(0, 6), [
       'NIFTY-I', '2026-08-17T09:15:00', 0.01, 0.02, 0.01, 0.02,
     ]);
-    assert.equal(sheet[sheet.length - 2], 0.01);
-    assert.equal(sheet[sheet.length - 1], 0.01);
+    assert.equal(sheet[14], 0.01);
+    assert.equal(sheet[15], 0.01);
+    assert.equal(sheet[16], 0);
   });
 
   it('writes footprint lots into max_vol_b/s when server max is the price', () => {
