@@ -122,8 +122,8 @@ Restrict spreadsheet sharing because the GoCharting password is plaintext
 there. The current authentication flow supports email/password sign-in
 without an additional Cognito challenge; MFA challenges are reported as errors.
 
-The app creates and writes the static candle tabs `1A`–`6C`. It keeps only
-the current IST calendar day's rows. Changing an instrument or timeframe
+The app creates and writes the static candle tabs `1A`–`6C`. It retains
+the last session until one minute before the next trading open. Changing an instrument or timeframe
 overwrites that slot's data and backfills the current session.
 
 Check permissions without printing credentials:
@@ -253,8 +253,9 @@ The service reads `.data/nse_holidays.csv` at startup. This is a local copy of
 currently covering 2024–2027. Saturdays and Sundays are always closed. NSE/BSE
 instruments also skip the CSV dates; MCX keeps its existing weekday schedule.
 The service stays active, polls the config Sheet, and resumes market-data
-collection automatically at the next trading-day open. Sheet retention still
-uses the current IST calendar day in normal operation.
+collection automatically at the next trading-day open. The first check at or after
+09:14 IST on an NSE/BSE trading day clears the previous session. MCX clears
+at 08:59 IST on weekdays.
 
 After adding or correcting dates in the source CSV, run these commands as
 `ubuntu` on the VPS:

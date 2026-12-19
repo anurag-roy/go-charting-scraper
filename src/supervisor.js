@@ -372,7 +372,7 @@ export class Supervisor {
     }
   }
 
-  /** Drop sheet rows that are not from the keep-date (IST today, or last session). */
+  /** Drop sheet rows that are not from the retained trading session. */
   async retainCurrentDay() {
     const nowMs = this.now();
     const dropped = await Promise.all(this.liveInstruments.map(async (inst) => {

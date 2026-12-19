@@ -289,8 +289,8 @@ ONCE=1 npm start
 backfill already-closed candles for today’s session (if the market is open
 or already closed today), then exit. Use this as a smoke test before systemd.
 
-After midnight / before the next open, `ONCE=1` alone idles (sheets keep
-only the IST calendar day). To pull the last trading session for testing:
+After midnight / before the next open, `ONCE=1` alone idles (sheets retain
+the previous session until 09:14 IST for NSE/BSE, 08:59 IST for MCX). To pull the last trading session for testing:
 
 ```bash
 LAST_WORKING_DAY=1 ONCE=1 npm start
@@ -388,7 +388,7 @@ Use A:Q in your formulas (column A is the contract `symbol`; O–P are
 If you change the symbol or a timeframe cell while the market is open, the
 scraper **overwrites the rows inside** that slot’s tabs and backfills today.
 Existing `candle_time` values on an unchanged tab are not duplicated. Each
-data tab still keeps **only the current IST day’s rows**.
+data tab keeps one trading session at a time.
 
 Older spreadsheets may still have leftover `{symbol} {interval}` tabs from
 earlier versions; those are left in place and no longer written.
@@ -423,7 +423,7 @@ The process does **not** exit at 15:40, on weekends, or on holidays:
 - Overnight / weekend / NSE-BSE holiday: close the WebSocket when no instrument
   has an active session, keep polling `config` every 5s, and reconnect at the
   next trading-day open. Previous-day sheet rows are cleared
-  when the IST calendar date changes.
+  one minute before the next trading open (09:14 IST for NSE/BSE, 08:59 IST for MCX).
 - Process start after hours on a **trading day**: backfill that same day’s
   session once, then idle. Previous trading days are not backfilled.
 
@@ -539,8 +539,7 @@ The `ubuntu` service user must be able to write `logs/`; see [`SETUP.md`](SETUP.
   the rows inside them change.
 - It **does** overwrite a slot’s tabs when you change that row’s symbol or
   timeframes, then backfill today.
-- It **does** delete previous-day candle rows each IST morning so tabs hold
-  only the current day.
+- It **does** delete previous-day candle rows one minute before the next trading session.
 - It does **not** take GoCharting credentials from `.env`.
 
 ---

@@ -11,7 +11,7 @@ User=ubuntu
 Group=ubuntu
 WorkingDirectory=/opt/go-charting-scraper
 Environment=NODE_ENV=production
-# dotenv reads .env; production always monitors the current IST day continuously.
+# dotenv reads .env; production always monitors trading sessions continuously.
 Environment=ONCE=0 LAST_WORKING_DAY=0
 ExecStart=/usr/local/bin/node src/index.js
 Restart=on-failure

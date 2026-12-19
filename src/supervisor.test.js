@@ -262,7 +262,7 @@ describe('Supervisor instrument hot-swap', () => {
     assert.deepEqual(supervisor.liveInstruments[0].intervals, ['5m', '10m']);
   });
 
-  it('drops previous-day sheet rows when the IST date changes', async () => {
+  it('retains rows overnight and clears once at 09:14 IST', async () => {
     const retained = [];
     const x = inst('NSE:FUTURE:NIFTY-I', ['2m', '3m', '5m'], 1);
     let nowMs = Date.parse('2026-08-17T10:00:00+05:30');
@@ -291,8 +291,12 @@ describe('Supervisor instrument hot-swap', () => {
     assert.equal(supervisor.instrumentState.get(x.slot).retainedDate, '2026-08-17');
 
     nowMs = Date.parse('2026-08-18T08:00:00+05:30');
-    const dropped = await supervisor.retainCurrentDay();
-    assert.equal(dropped, 4);
+    assert.equal(await supervisor.retainCurrentDay(), 0);
+    assert.equal(retained.length, 1);
+    nowMs = Date.parse('2026-08-18T09:14:00+05:30');
+    assert.equal(await supervisor.retainCurrentDay(), 4);
+    assert.equal(await supervisor.retainCurrentDay(), 0);
+    assert.equal(retained.length, 2);
     assert.equal(retained.at(-1).dateStr, '2026-08-18');
     assert.equal(supervisor.instrumentState.get(x.slot).retainedDate, '2026-08-18');
   });
@@ -355,7 +359,7 @@ describe('Supervisor instrument hot-swap', () => {
     off.liveConfig = { email: 'a@b.c', password: 'pw' };
     await off.reconcile([x]);
     const wroteOff = await off.sampleDue(true);
-    assert.equal(retained.at(-1), '2026-08-18');
+    assert.equal(retained.at(-1), '2026-08-17');
     assert.equal(wroteOff, 0);
     assert.deepEqual(requested, []);
 

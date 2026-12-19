@@ -71,8 +71,7 @@ export function earliestOpenMs(instruments, nowMs) {
  *
  * - `sample`: live session (or just after close, to catch the last bars)
  * - `backfill`: persist session not yet written in this process
- * - `idle`: overnight, weekend, holiday, or a previous session (sheets keep only today
- *   unless `lastWorkingDay` is set)
+ * - `idle`: overnight, weekend, holiday, or a previous session without backfill enabled
  */
 export function workForInstrument(instrument, nowMs, state, {
   afterCloseBufferMs = 60_000,

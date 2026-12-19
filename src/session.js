@@ -133,14 +133,10 @@ export function persistSessionDate(nowMs, { open = '09:15', exchange = 'NSE' } =
   return previousTradingDate(today, exchange);
 }
 
-/**
- * Date whose rows stay on the sheet.
- * Production keeps the IST calendar day. `LAST_WORKING_DAY=1` keeps the
- * persist session so off-hours testing can reuse the previous trading day.
- */
+// Clear one minute before the next trading session (09:14 IST for NSE/BSE).
+// Debug backfills still target the previous session until the actual open.
 export function keepSheetDate(nowMs, hours = {}, { lastWorkingDay = false } = {}) {
-  if (lastWorkingDay) return persistSessionDate(nowMs, hours);
-  return istDateString(new Date(nowMs));
+  return persistSessionDate(lastWorkingDay ? nowMs : nowMs + 60_000, hours);
 }
 
 export function sessionDatesFor(nowMs, { open = '09:15', exchange = 'NSE' } = {}) {

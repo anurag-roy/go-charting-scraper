@@ -60,11 +60,25 @@ describe('NSE session window', () => {
   it('walks back before open, including after midnight, to the last weekday', () => {
     assert.equal(persistSessionDate(Date.parse('2026-08-18T02:00:00+05:30'), SESSION), '2026-08-17');
     assert.equal(persistSessionDate(Date.parse('2026-08-18T03:00:00+05:30'), SESSION), '2026-08-17');
-    assert.equal(keepSheetDate(Date.parse('2026-08-18T02:00:00+05:30'), SESSION), '2026-08-18');
+    assert.equal(keepSheetDate(Date.parse('2026-08-18T02:00:00+05:30'), SESSION), '2026-08-17');
     assert.equal(
       keepSheetDate(Date.parse('2026-08-18T02:00:00+05:30'), SESSION, { lastWorkingDay: true }),
       '2026-08-17',
     );
+  });
+
+  it('rolls over one minute before open, skipping weekends and exchange holidays', () => {
+    const at = (time, hours = SESSION) => keepSheetDate(Date.parse(time + '+05:30'), hours);
+    assert.equal(at('2026-12-19T00:00:00'), '2026-12-18');
+    assert.equal(at('2026-12-20T23:59:59'), '2026-12-18');
+    assert.equal(at('2026-12-21T09:13:59.999'), '2026-12-18');
+    assert.equal(at('2026-12-21T09:14:00'), '2026-12-21');
+    assert.equal(at('2026-12-25T09:14:00'), '2026-12-24');
+    assert.equal(at('2026-12-28T09:13:59', { exchange: 'BSE' }), '2026-12-24');
+    assert.equal(at('2026-12-28T09:14:00'), '2026-12-28');
+    const mcx = { exchange: 'MCX', open: '09:00' };
+    assert.equal(at('2026-12-21T08:58:59', mcx), '2026-12-18');
+    assert.equal(at('2026-12-21T08:59:00', mcx), '2026-12-21');
   });
 
   it('drops candles from a different session date', () => {

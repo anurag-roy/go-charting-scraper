@@ -31,9 +31,9 @@ WebSocket + Protobuf protocol; schemas live in [`src/proto/`](src/proto/).
 4. Writes **closed** candles to **static** tabs named from the config slot and
    timeframe letter: `Instrument1` → `1A`, `1B`, `1C`, `Instrument2` → `2A`,
    `2B`, `2C`, and so on (column C → A, D → B, E → C). Forming bars are never
-   written. Each tab keeps **only the current IST day’s rows**; previous-day
-   candles are deleted in the morning. Set `LAST_WORKING_DAY=1` to keep and
-   backfill the last trading session instead (for testing after midnight).
+   written. Tabs retain the last session through weekends and applicable holidays.
+   Cleanup runs one minute before the next trading open (09:14 IST for NSE/BSE,
+   08:59 IST for MCX). Use `LAST_WORKING_DAY=1` for an off-hours backfill.
 5. If you change a slot’s symbol or timeframes during the session, those same
    tabs are **overwritten** (the sheet names never change, and sheets are never
    deleted). The new symbol/timeframe is backfilled for **today’s** session
